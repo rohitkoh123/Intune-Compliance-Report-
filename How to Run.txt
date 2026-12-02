@@ -1,0 +1,128 @@
+INTUNE DEVICE COMPLIANCE REPORT - HOW TO RUN
+============================================
+
+WHAT THIS DOES
+--------------
+1. Signs in to Microsoft Graph (read-only).
+2. Exports all Intune managed devices        -> intune_devices.json
+3. For each NON-COMPLIANT device, finds which
+   policies and settings are failing         -> policy_failures.json
+4. Builds a web page and a CSV action list   -> output\report.html
+                                                output\action_list.csv
+
+
+FILES (keep them all in the same folder)
+----------------------------------------
+Get-IntuneComplianceData.ps1   PowerShell script (steps 1-3, can also run step 4)
+compliance_report.py           Python script (builds the web page and CSV)
+
+
+ONE-TIME SETUP
+--------------
+1. Install Python 3 (python.org). Tick "Add python.exe to PATH" in the installer.
+   Check it works:        python --version
+
+2. Install the Microsoft Graph sign-in module. In PowerShell:
+        Install-Module Microsoft.Graph.Authentication -Scope CurrentUser
+
+3. Your account needs to be allowed to read Intune devices and compliance
+   settings. The script asks for these permissions when you sign in:
+        DeviceManagementManagedDevices.Read.All
+        DeviceManagementConfiguration.Read.All
+   If you see an "admin approval required" message, ask an admin to approve them.
+
+4. If PowerShell says scripts are blocked, run this once per window:
+        Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+
+
+HOW TO RUN
+----------
+1. Open PowerShell.
+2. Go to the folder with the files, for example:
+        cd C:\Scripts\IntuneReport
+3. Run:
+        .\Get-IntuneComplianceData.ps1 -UseDeviceCode -RunReport
+
+   (Type the dot and backslash at the start: .\ )
+
+4. A code and a link appear. Open https://microsoft.com/devicelogin,
+   enter the code and sign in.
+5. Wait for it to finish. report.html opens automatically.
+
+
+USEFUL OPTIONS
+--------------
+-RunReport       Build the web page and open it when finished.
+-UseDeviceCode   Sign in using a code (helps if the browser sign-in loops).
+-Limit 3         Only check the first 3 non-compliant devices (good for a test).
+-DelayMs 2000    Pause between devices in milliseconds (default 1000).
+-TenantId        Tenant ID or domain, if you have access to several tenants.
+-Disconnect      Sign out at the end. By default you stay signed in, so the
+                 next run does not ask you to sign in again.
+-DevicesPath / -FailuresPath / -OutDir   Change where files are saved.
+
+Examples:
+   Quick test:       .\Get-IntuneComplianceData.ps1 -UseDeviceCode -Limit 3 -RunReport
+   Full run:         .\Get-IntuneComplianceData.ps1 -RunReport
+   Watch detail:     .\Get-IntuneComplianceData.ps1 -Limit 3 -Verbose
+
+
+RUN ONLY THE REPORT STEP (if the two JSON files already exist)
+--------------------------------------------------------------
+        python compliance_report.py intune_devices.json --failures policy_failures.json
+
+Options:
+   --out-dir folder      Where to save report.html and action_list.csv
+   --stale-days 14       Days without sync before a device is flagged
+   --title "My report"   Report title
+
+Without --failures the report still works, but without the "why" details.
+
+
+READING THE REPORT
+------------------
+- Tiles at the top: device count, compliance rate, non-compliant,
+  not encrypted, no recent sync.
+- "Top failing settings": which settings fail on the most devices.
+- "Devices failing each policy": count per policy.
+- "Devices that need action": click "failed settings" on a row to see the
+  setting, policy, status, details and error code. Use the filter box to search.
+- A row saying "No setting-level detail returned" usually means the device has
+  not synced recently, or the settings report had no data for it.
+
+
+TROUBLESHOOTING
+---------------
+Asks me to sign in again and again
+   - Use -UseDeviceCode.
+   - Do not use -Disconnect between runs.
+   - Check for several Graph module versions:
+        Get-Module Microsoft.Graph* -ListAvailable | Sort Name, Version
+     If you see duplicates, run  Update-Module Microsoft.Graph.Authentication
+     and open a new PowerShell window.
+
+"Failed <device>: Too many retries performed"
+   The settings report call failed for that device. To see the real error,
+   test one device by hand with retries turned off:
+        Set-MgRequestContext -MaxRetry 0
+   then call the compliance policy states and settings report for that
+   device and note the HTTP error (429, 500, 504, 400...).
+   Failed devices are saved in policy_failures_errors.json.
+   Press Ctrl+C to stop a run at any time.
+
+"python is not recognized"
+   Python is not installed or not on PATH. Reinstall and tick "Add to PATH",
+   or use  py compliance_report.py ...  instead of  python ...
+
+Looking up a device by hand in the Intune portal
+   Intune admin center > Devices > Monitor > Noncompliant devices > open the
+   device > Device compliance > open a policy to see each setting.
+
+
+NOTES
+-----
+- The script only READS from Intune. It changes nothing.
+- The reports API used for failed settings is a beta Microsoft Graph endpoint,
+  so it can change without notice.
+- The JSON and CSV files contain user email addresses and device names.
+  Store and share them accordingly.
